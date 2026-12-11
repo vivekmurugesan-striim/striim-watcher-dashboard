@@ -1,8 +1,7 @@
 from __future__ import annotations
 
-from app.bigquery import queries
-from app.bigquery.client import get_bq_client
 from app.cache import cached
+from app.db import get_client, queries
 from app.config import get_settings
 from app.models.schemas import (
     ClusterNodeSummary,
@@ -29,7 +28,7 @@ def _cluster_rag(total_nodes: int, nodes_down: int) -> str:
 
 @cached("node_health")
 def get_node_health(days_back: int) -> NodeHealthResponse:
-    client = get_bq_client()
+    client = get_client()
     settings = get_settings()
 
     summary_rows = queries.get_node_status_summary(client, settings, days_back)
@@ -53,7 +52,7 @@ def get_node_health(days_back: int) -> NodeHealthResponse:
 
 @cached("node_trend")
 def get_node_trend(days_back: int) -> NodeTrendResponse:
-    client = get_bq_client()
+    client = get_client()
     settings = get_settings()
 
     rows = queries.get_node_resource_trend(client, settings, days_back)

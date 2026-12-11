@@ -58,6 +58,26 @@ def fake_client():
     return FakeBigQueryClient()
 
 
+class FakePostgresClient:
+    """Mirrors app.postgres.client.PostgresClient's one public method — query() returning
+    plain dicts directly, no job-wrapper indirection needed since psycopg is already
+    synchronous (see app/postgres/client.py's own docstring on why it's shaped this way).
+    """
+
+    def __init__(self, rows: list[dict[str, Any]] | None = None):
+        self.rows = rows or []
+        self.calls: list[dict[str, Any]] = []
+
+    def query(self, sql: str, params=None):
+        self.calls.append({"sql": sql, "params": tuple(params) if params else ()})
+        return self.rows
+
+
+@pytest.fixture
+def fake_pg_client():
+    return FakePostgresClient()
+
+
 @pytest.fixture(autouse=True)
 def _clear_service_cache():
     """The @cached decorator in app/cache.py uses one process-wide TTL cache. Without this,

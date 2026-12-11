@@ -1,9 +1,8 @@
 from __future__ import annotations
 
-from app.bigquery import queries
-from app.bigquery.client import get_bq_client
 from app.cache import cached
 from app.config import get_settings
+from app.db import get_client, queries
 from app.models.schemas import (
     AppStatusHistoryPoint,
     AppStatusHistoryResponse,
@@ -15,7 +14,7 @@ from app.models.schemas import (
 
 @cached("app_status_history")
 def get_app_status_history(app_name: str | None, days_back: int) -> AppStatusHistoryResponse:
-    client = get_bq_client()
+    client = get_client()
     settings = get_settings()
 
     rows = queries.get_app_status_history(client, settings, app_name, days_back)
@@ -28,7 +27,7 @@ def get_app_status_history(app_name: str | None, days_back: int) -> AppStatusHis
 
 @cached("app_uptime")
 def get_app_uptime(days_back: int, app_name: str | None = None) -> list[AppUptime]:
-    client = get_bq_client()
+    client = get_client()
     settings = get_settings()
 
     rows = queries.get_app_uptime(client, settings, days_back)
@@ -44,7 +43,7 @@ def get_app_uptime(days_back: int, app_name: str | None = None) -> list[AppUptim
 
 @cached("cluster_uptime")
 def get_cluster_uptime(days_back: int) -> ClusterUptimeResponse:
-    client = get_bq_client()
+    client = get_client()
     settings = get_settings()
 
     rows = queries.get_cluster_uptime(client, settings, days_back)

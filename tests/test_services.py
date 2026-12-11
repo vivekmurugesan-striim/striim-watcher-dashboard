@@ -1,8 +1,11 @@
 """Service-layer tests, focused on the one piece of real logic this layer owns: the
 CLUSTER_NAME single-cluster filter (everything else is thin shaping of query results into
-Pydantic models). BigQuery itself and app.config.get_settings/app.bigquery.client.get_bq_client
-are monkeypatched per-module — those two are bound via `from x import y`, so patching the
-original definitions wouldn't reach the service module's own local name for them.
+Pydantic models). These only exercise the default (BigQuery) backend's wiring — app.db.queries
+dispatches by Settings.db_backend, so patching app.bigquery.queries's functions here reaches the
+service layer the same way it did before app/db/ existed (see app/db/queries.py's own
+docstring). app.config.get_settings/app.db.client.get_client are monkeypatched per-module —
+those two are bound via `from x import y`, so patching the original definitions wouldn't reach
+the service module's own local name for them.
 """
 
 from __future__ import annotations
@@ -19,7 +22,7 @@ def make_settings(**overrides) -> Settings:
 
 
 def test_node_health_filters_to_configured_cluster(monkeypatch, fake_client):
-    monkeypatch.setattr(node_health, "get_bq_client", lambda: fake_client)
+    monkeypatch.setattr(node_health, "get_client", lambda: fake_client)
     monkeypatch.setattr(node_health, "get_settings", lambda: make_settings(cluster_name="Bandhan"))
     monkeypatch.setattr(
         bq_queries,
@@ -55,7 +58,7 @@ def test_node_health_filters_to_configured_cluster(monkeypatch, fake_client):
 
 
 def test_node_health_unfiltered_when_cluster_name_unset(monkeypatch, fake_client):
-    monkeypatch.setattr(node_health, "get_bq_client", lambda: fake_client)
+    monkeypatch.setattr(node_health, "get_client", lambda: fake_client)
     monkeypatch.setattr(node_health, "get_settings", lambda: make_settings(cluster_name=None))
     monkeypatch.setattr(
         bq_queries,
@@ -73,7 +76,7 @@ def test_node_health_unfiltered_when_cluster_name_unset(monkeypatch, fake_client
 
 
 def test_app_summary_filters_to_configured_cluster(monkeypatch, fake_client):
-    monkeypatch.setattr(app_summary, "get_bq_client", lambda: fake_client)
+    monkeypatch.setattr(app_summary, "get_client", lambda: fake_client)
     monkeypatch.setattr(app_summary, "get_settings", lambda: make_settings(cluster_name="Bandhan"))
     monkeypatch.setattr(
         bq_queries,
@@ -102,7 +105,7 @@ def test_app_summary_filters_to_configured_cluster(monkeypatch, fake_client):
 
 
 def test_cluster_uptime_filters_to_configured_cluster(monkeypatch, fake_client):
-    monkeypatch.setattr(app_history, "get_bq_client", lambda: fake_client)
+    monkeypatch.setattr(app_history, "get_client", lambda: fake_client)
     monkeypatch.setattr(app_history, "get_settings", lambda: make_settings(cluster_name="Bandhan"))
     monkeypatch.setattr(
         bq_queries,

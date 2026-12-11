@@ -2,10 +2,9 @@ from __future__ import annotations
 
 from collections import Counter
 
-from app.bigquery import queries
-from app.bigquery.client import get_bq_client
 from app.cache import cached
 from app.config import get_settings
+from app.db import get_client, queries
 from app.models.schemas import (
     AppStatusCounts,
     AppStatusSummary,
@@ -17,7 +16,7 @@ from app.models.schemas import (
 
 @cached("app_summary")
 def get_app_summary(days_back: int) -> AppSummaryResponse:
-    client = get_bq_client()
+    client = get_client()
     settings = get_settings()
 
     rows = queries.get_app_status_summary(client, settings, days_back)
