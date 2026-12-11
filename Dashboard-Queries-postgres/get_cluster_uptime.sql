@@ -5,10 +5,11 @@
 --   SAFE_DIVIDE(a, b)             -> a / NULLIF(b, 0)
 --   ROUND(double precision, int)  -> cast to numeric first
 --
--- Usage: SELECT * FROM public.get_cluster_uptime(30);   -- last 30 days
--- Schema: public (or whatever POSTGRES_SCHEMA is set to)
+-- Usage: SELECT * FROM :schema.get_cluster_uptime(30);   -- last 30 days
+-- Deploy with: psql "$DATABASE_URL" -v schema=YOUR_SCHEMA -f this_file.sql
+-- (":schema" below is a psql variable, substituted at deploy time to match POSTGRES_SCHEMA)
 
-CREATE OR REPLACE FUNCTION public.get_cluster_uptime(days_back integer)
+CREATE OR REPLACE FUNCTION :schema.get_cluster_uptime(days_back integer)
 RETURNS TABLE (
   "clusterName" text,
   app_count bigint,
@@ -30,10 +31,10 @@ SELECT
     2
   )::double precision AS uptime_pct,
   ROUND(AVG(uptime_pct)::numeric, 2)::double precision AS avg_of_app_uptime_pct
-FROM public.get_app_uptime(days_back)
+FROM :schema.get_app_uptime(days_back)
 GROUP BY "clusterName"
 ORDER BY uptime_pct ASC NULLS LAST;
 $$;
 
 -- Example:
--- SELECT * FROM public.get_cluster_uptime(30);
+-- SELECT * FROM :schema.get_cluster_uptime(30);

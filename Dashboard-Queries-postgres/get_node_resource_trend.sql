@@ -13,10 +13,11 @@
 --   ROUND(double precision, int)                        -> not supported directly in Postgres;
 --     cast to numeric first: ROUND(x::numeric, 2)
 --
--- Usage: SELECT * FROM public.get_node_resource_trend(1);   -- last 1 day, hourly buckets
--- Schema: public (or whatever POSTGRES_SCHEMA is set to)
+-- Usage: SELECT * FROM :schema.get_node_resource_trend(1);   -- last 1 day, hourly buckets
+-- Deploy with: psql "$DATABASE_URL" -v schema=YOUR_SCHEMA -f this_file.sql
+-- (":schema" below is a psql variable, substituted at deploy time to match POSTGRES_SCHEMA)
 
-CREATE OR REPLACE FUNCTION public.get_node_resource_trend(days_back integer)
+CREATE OR REPLACE FUNCTION :schema.get_node_resource_trend(days_back integer)
 RETURNS TABLE (
   "clusterName" text,
   "nodeName" text,
@@ -37,8 +38,8 @@ WITH NodeHistory AS (
     nc.freemem,
     -- NULL (not 0, not an error) whenever freemem isn't exactly `<number>Gb`.
     CAST(substring(nc.freemem from '^([0-9]+\.?[0-9]*)Gb$') AS double precision) AS freemem_gb
-  FROM public.striim_mon_node_cluster AS nc
-  INNER JOIN public.striim_mon_table_runhistory AS rh
+  FROM :schema.striim_mon_node_cluster AS nc
+  INNER JOIN :schema.striim_mon_table_runhistory AS rh
     ON nc.batchdate = rh.batchdate
   WHERE nc.batchdate >= now() - make_interval(days => days_back)
 )
@@ -56,4 +57,4 @@ ORDER BY "nodeName", hour;
 $$;
 
 -- Example:
--- SELECT * FROM public.get_node_resource_trend(1);
+-- SELECT * FROM :schema.get_node_resource_trend(1);

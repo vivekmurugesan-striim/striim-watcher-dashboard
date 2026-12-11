@@ -11,10 +11,11 @@
 --
 -- Same column-casing assumption as get_app_status_summary.sql in this directory.
 --
--- Usage: SELECT * FROM public.get_app_uptime(30);   -- last 30 days
--- Schema: public (or whatever POSTGRES_SCHEMA is set to)
+-- Usage: SELECT * FROM :schema.get_app_uptime(30);   -- last 30 days
+-- Deploy with: psql "$DATABASE_URL" -v schema=YOUR_SCHEMA -f this_file.sql
+-- (":schema" below is a psql variable, substituted at deploy time to match POSTGRES_SCHEMA)
 
-CREATE OR REPLACE FUNCTION public.get_app_uptime(days_back integer)
+CREATE OR REPLACE FUNCTION :schema.get_app_uptime(days_back integer)
 RETURNS TABLE (
   "clusterName" text,
   "appName" text,
@@ -35,8 +36,8 @@ WITH StatusHistory AS (
       ELSE NULL
     END AS status_bucket,
     LEAD(smd.batchdate) OVER (PARTITION BY smd.appname ORDER BY smd.batchdate) AS next_batchdate
-  FROM public.striim_mon_appdetail AS smd
-  INNER JOIN public.striim_mon_table_runhistory AS rh
+  FROM :schema.striim_mon_appdetail AS smd
+  INNER JOIN :schema.striim_mon_table_runhistory AS rh
     ON smd.batchdate = rh.batchdate
   WHERE smd.batchdate >= now() - make_interval(days => days_back)
 ),
@@ -69,4 +70,4 @@ ORDER BY uptime_pct ASC NULLS LAST, "appName";
 $$;
 
 -- Example:
--- SELECT * FROM public.get_app_uptime(30);
+-- SELECT * FROM :schema.get_app_uptime(30);

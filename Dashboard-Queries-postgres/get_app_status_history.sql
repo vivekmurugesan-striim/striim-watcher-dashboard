@@ -9,11 +9,12 @@
 -- columns referenced lowercase) — verify against your own deployment first.
 --
 -- Usage:
---   SELECT * FROM public.get_app_status_history('admin.NAV_CDC', 7);  -- one app, last 7 days
---   SELECT * FROM public.get_app_status_history(NULL, 7);               -- every app
--- Schema: public (or whatever POSTGRES_SCHEMA is set to)
+--   SELECT * FROM :schema.get_app_status_history('admin.NAV_CDC', 7);  -- one app, last 7 days
+--   SELECT * FROM :schema.get_app_status_history(NULL, 7);               -- every app
+-- Deploy with: psql "$DATABASE_URL" -v schema=YOUR_SCHEMA -f this_file.sql
+-- (":schema" below is a psql variable, substituted at deploy time to match POSTGRES_SCHEMA)
 
-CREATE OR REPLACE FUNCTION public.get_app_status_history(app_name text, days_back integer)
+CREATE OR REPLACE FUNCTION :schema.get_app_status_history(app_name text, days_back integer)
 RETURNS TABLE (
   "clusterName" text,
   "appName" text,
@@ -33,8 +34,8 @@ WITH AppHistory AS (
       PARTITION BY smd.appname, date_trunc('hour', smd.batchdate)
       ORDER BY smd.batchdate DESC
     ) AS rn
-  FROM public.striim_mon_appdetail AS smd
-  INNER JOIN public.striim_mon_table_runhistory AS rh
+  FROM :schema.striim_mon_appdetail AS smd
+  INNER JOIN :schema.striim_mon_table_runhistory AS rh
     ON smd.batchdate = rh.batchdate
   WHERE smd.batchdate >= now() - make_interval(days => days_back)
     AND (app_name IS NULL OR smd.appname = app_name)
@@ -51,4 +52,4 @@ ORDER BY "appName", hour;
 $$;
 
 -- Example:
--- SELECT * FROM public.get_app_status_history('admin.NAV_CDC', 7);
+-- SELECT * FROM :schema.get_app_status_history('admin.NAV_CDC', 7);

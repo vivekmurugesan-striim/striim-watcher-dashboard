@@ -8,10 +8,11 @@
 -- Output columns are double-quoted to preserve camelCase — Postgres otherwise folds unquoted
 -- identifiers to lowercase, and app/models/schemas.py expects camelCase keys verbatim.
 --
--- Usage: SELECT * FROM public.get_node_status(1);   -- last 1 day
--- Schema: public (or whatever POSTGRES_SCHEMA is set to)
+-- Usage: SELECT * FROM :schema.get_node_status(1);   -- last 1 day
+-- Deploy with: psql "$DATABASE_URL" -v schema=YOUR_SCHEMA -f this_file.sql
+-- (":schema" below is a psql variable, substituted at deploy time to match POSTGRES_SCHEMA)
 
-CREATE OR REPLACE FUNCTION public.get_node_status(days_back integer)
+CREATE OR REPLACE FUNCTION :schema.get_node_status(days_back integer)
 RETURNS TABLE (
   "clusterName" text,
   "nodeName" text,
@@ -26,7 +27,7 @@ RETURNS TABLE (
 )
 LANGUAGE sql STABLE AS $$
 WITH LatestBatch AS (
-  SELECT MAX(batchdate) AS latest_batchdate FROM public.striim_mon_table_runhistory
+  SELECT MAX(batchdate) AS latest_batchdate FROM :schema.striim_mon_table_runhistory
 ),
 NodeHistory AS (
   SELECT
@@ -38,8 +39,8 @@ NodeHistory AS (
     nc.striimversion,
     nc.uptime,
     ROW_NUMBER() OVER (PARTITION BY nc.nodename ORDER BY nc.batchdate DESC) AS rn
-  FROM public.striim_mon_node_cluster AS nc
-  INNER JOIN public.striim_mon_table_runhistory AS rh
+  FROM :schema.striim_mon_node_cluster AS nc
+  INNER JOIN :schema.striim_mon_table_runhistory AS rh
     ON nc.batchdate = rh.batchdate
   WHERE nc.batchdate >= now() - make_interval(days => days_back)
 ),
@@ -87,4 +88,4 @@ ORDER BY nr.status DESC, nr."nodeName";
 $$;
 
 -- Example:
--- SELECT * FROM public.get_node_status(1);
+-- SELECT * FROM :schema.get_node_status(1);
