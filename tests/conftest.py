@@ -1,6 +1,6 @@
-"""Shared test fakes. No test in this suite talks to real BigQuery — every test either mocks
-the BigQuery Client object directly (test_queries.py) or mocks the services/ layer
-(test_api.py).
+"""Shared test fakes. No test in this suite talks to real BigQuery or Postgres — every test
+either mocks the client object directly (test_queries.py / test_postgres_queries.py) or mocks
+the services/ layer (test_api.py).
 """
 
 from __future__ import annotations
@@ -10,10 +10,21 @@ from typing import Any
 
 import pytest
 
+from app.config import Settings
+
 # Settings requires PROJECT_ID at minimum; set a harmless default before anything imports
 # app.config, so collection doesn't fail for whoever runs pytest without a real .env.
 os.environ.setdefault("PROJECT_ID", "test-project")
 os.environ.setdefault("BQ_DATASET", "test_dataset")
+
+# Settings' model_config normally reads a real ".env" file (relative to cwd) as a fallback for
+# any field a test doesn't explicitly pass — including this project's own real .env, which has
+# real credentials pointing at a real cluster. Without this, running pytest from this directory
+# silently picks up whatever backend/host/schema the developer's own .env happens to have
+# configured at the time (e.g. DB_BACKEND=postgres against a real server), making test results
+# depend on host-machine state instead of the fixtures below. Disabling it here, once, for the
+# whole test session is far more robust than remembering `_env_file=None` at every call site.
+Settings.model_config["env_file"] = None
 
 
 class FakeRow:

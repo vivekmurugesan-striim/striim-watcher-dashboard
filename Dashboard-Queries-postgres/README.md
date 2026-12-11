@@ -34,10 +34,9 @@ own header comment).
 
 If any of those come back quoted/mixed-case (e.g. `"appName"` instead of `appname`), every
 reference to that column in the matching `.sql` file below needs the same quoting before you
-deploy. This is the direct Postgres equivalent of the BigQuery suite's own existing requirement
-to adapt the hardcoded `Vivek.` dataset prefix to your own dataset name — these files hardcode
-the `public` schema and lowercase source-column names the same way, as a starting point to
-adapt, not a guarantee that matches every deployment.
+deploy. The schema these functions get created in is a deploy-time parameter (see below), not
+hardcoded, but the lowercase source-column assumption is a starting point to adapt, not a
+guarantee that matches every deployment.
 
 The **output** columns of every function here (what `app/postgres/queries.py` and
 `app/models/schemas.py` actually consume) are already double-quoted camelCase
@@ -47,21 +46,74 @@ should not need adapting.
 
 ## Deploy, in this order (later ones depend on earlier ones)
 
+Every file references its schema as the placeholder `:schema`, substituted at deploy time —
+**no manual find-and-replace needed.** Two ways to deploy, depending on whether you have the
+`psql` CLI installed.
+
+### Option A — `deploy.py` (no `psql` required)
+
+A pure-Python deploy script using `psycopg` (already a project dependency — no extra install
+needed if you've already run `pip install -r requirements.txt`). Run it from the **project
+root** (same directory as `.env`), not from inside this folder:
+
 ```bash
-psql "$DATABASE_URL" -f get_node_status.sql
-psql "$DATABASE_URL" -f get_node_status_summary.sql      # depends on get_node_status
-psql "$DATABASE_URL" -f get_node_resource_trend.sql
-psql "$DATABASE_URL" -f get_app_status_summary.sql
-psql "$DATABASE_URL" -f get_app_status_history.sql
-psql "$DATABASE_URL" -f get_app_uptime.sql
-psql "$DATABASE_URL" -f get_cluster_uptime.sql            # depends on get_app_uptime
+cd /path/to/striim-watcher-dashboard
+python Dashboard-Queries-postgres/deploy.py
 ```
 
-If your `Dashboard-Queries-postgres` functions live in a schema other than `public`, either
-`search_path`-qualify your session before running these, or find-and-replace `public.` with
-your schema name throughout each file — and set `POSTGRES_SCHEMA` to match in `.env` (see the
-main [README.md](../README.md)'s configuration table), since `app/postgres/queries.py`
-schema-qualifies every call it makes using that setting.
+By default it reads connection details (`POSTGRES_HOST`/`PORT`/`DB`/`USER`/`PASSWORD`) and the
+target schema (`POSTGRES_SCHEMA`) straight from `.env` via the app's own `Settings` — the same
+config the running app uses, so the two can never silently disagree. It creates the schema if
+it doesn't already exist, then deploys all 7 functions in dependency order, printing OK/FAILED
+per file and stopping on the first failure.
+
+Flags, for use outside of `.env` (e.g. deploying to a schema other than your configured one, or
+without `DB_BACKEND=postgres` set yet):
+
+```bash
+python Dashboard-Queries-postgres/deploy.py --schema mon
+python Dashboard-Queries-postgres/deploy.py --database-url "postgresql://user:password@host:5432/dbname" --schema mon
+python Dashboard-Queries-postgres/deploy.py --no-create-schema   # if your DB user lacks CREATE privilege
+```
+
+To check what's already deployed without changing anything:
+
+```bash
+python Dashboard-Queries-postgres/deploy.py --verify-only
+```
+
+### Option B — `psql`, if you have it installed
+
+Pass `-v schema=yourschema`, matching whatever you set `POSTGRES_SCHEMA` to in `.env` (default
+`public`; see the main [README.md](../README.md)'s configuration table — `app/postgres/queries.py`
+schema-qualifies every call it makes using that same setting, so these two have to agree):
+
+```bash
+SCHEMA=public   # match POSTGRES_SCHEMA in .env — e.g. SCHEMA=mon if that's what you use
+
+psql "$DATABASE_URL" -v schema=$SCHEMA -f get_node_status.sql
+psql "$DATABASE_URL" -v schema=$SCHEMA -f get_node_status_summary.sql      # depends on get_node_status
+psql "$DATABASE_URL" -v schema=$SCHEMA -f get_node_resource_trend.sql
+psql "$DATABASE_URL" -v schema=$SCHEMA -f get_app_status_summary.sql
+psql "$DATABASE_URL" -v schema=$SCHEMA -f get_app_status_history.sql
+psql "$DATABASE_URL" -v schema=$SCHEMA -f get_app_uptime.sql
+psql "$DATABASE_URL" -v schema=$SCHEMA -f get_cluster_uptime.sql            # depends on get_app_uptime
+```
+
+**If you forget `-v schema=...`**, psql leaves the literal text `:schema.` in the SQL it sends
+(it only substitutes variables it actually knows about), which fails loudly at deploy time
+rather than silently creating the function in the wrong place — so a typo here surfaces
+immediately, not later as a confusing "function does not exist" from the running app.
+
+### After deploying (either option)
+
+Confirm the functions actually landed in the schema you expect:
+
+```sql
+SELECT proname, pronamespace::regnamespace FROM pg_proc WHERE proname LIKE 'get_%' ORDER BY 1;
+```
+
+or equivalently, `python Dashboard-Queries-postgres/deploy.py --verify-only`.
 
 ## What each one is a port of
 
@@ -82,7 +134,7 @@ original's intent rather than just its surface syntax.
 ## Smoke-testing after deploying
 
 Same idea as the BigQuery suite's own examples — run each function directly and eyeball the
-shape before pointing the app at it:
+shape before pointing the app at it (substitute whatever schema you deployed to for `public`):
 
 ```sql
 SELECT * FROM public.get_node_status(1) LIMIT 5;
