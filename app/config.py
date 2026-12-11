@@ -10,17 +10,37 @@ from __future__ import annotations
 from functools import lru_cache
 from typing import Literal
 
+from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
-    # -- BigQuery connection -------------------------------------------------
-    project_id: str
+    # -- Which store StriimWatcher's own metrics are landing in -----------------
+    # "bigquery" (default, preserves every existing deployment's behaviour unchanged) or
+    # "postgres" — StriimWatcher is a Striim source like any other, so a DatabaseWriter target
+    # pointed at Postgres instead of BigQueryWriter is an equally valid landing spot for the
+    # same striim_mon_* tables. Only one of the two connection blocks below is required,
+    # whichever this selects — see _check_backend_requirements.
+    db_backend: Literal["bigquery", "postgres"] = "bigquery"
+
+    # -- BigQuery connection (required when db_backend=bigquery) ----------------
+    project_id: str | None = None
     bq_dataset: str = "Vivek"
     bq_auth_mode: Literal["adc", "service_account"] = "adc"
     google_application_credentials: str | None = None
+
+    # -- Postgres connection (required when db_backend=postgres) ----------------
+    postgres_host: str | None = None
+    postgres_port: int = 5432
+    postgres_db: str | None = None
+    postgres_user: str | None = None
+    postgres_password: str | None = None
+    # Schema the Dashboard-Queries-postgres/ functions and striim_mon_* tables live in — the
+    # Postgres equivalent of bq_dataset above.
+    postgres_schema: str = "public"
+    postgres_sslmode: str = "prefer"
 
     # -- Scope -------------------------------------------------------------
     # The one Striim cluster this instance watches. When set, every service-layer function
@@ -52,8 +72,34 @@ class Settings(BaseSettings):
 
     @property
     def dataset_ref(self) -> str:
-        """Fully-qualified `project.dataset` prefix, e.g. 'my-gcp-project.Vivek'."""
+        """Fully-qualified `project.dataset` prefix, e.g. 'my-gcp-project.Vivek'. BigQuery-only —
+        Postgres's equivalent is just postgres_schema, since a connection is already scoped to
+        one database.
+        """
         return f"{self.project_id}.{self.bq_dataset}"
+
+    @model_validator(mode="after")
+    def _check_backend_requirements(self) -> "Settings":
+        """Fail fast at startup with a clear message, rather than a confusing error the first
+        time a query actually runs (the same philosophy app/bigquery/client.py's own
+        RuntimeError on a missing service-account key already follows).
+        """
+        if self.db_backend == "bigquery" and not self.project_id:
+            raise ValueError("DB_BACKEND=bigquery (the default) requires PROJECT_ID to be set.")
+        if self.db_backend == "postgres":
+            missing = [
+                name
+                for name, value in [
+                    ("POSTGRES_HOST", self.postgres_host),
+                    ("POSTGRES_DB", self.postgres_db),
+                    ("POSTGRES_USER", self.postgres_user),
+                    ("POSTGRES_PASSWORD", self.postgres_password),
+                ]
+                if not value
+            ]
+            if missing:
+                raise ValueError(f"DB_BACKEND=postgres requires {', '.join(missing)} to be set.")
+        return self
 
 
 @lru_cache

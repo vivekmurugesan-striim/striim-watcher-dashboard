@@ -160,5 +160,8 @@ class ClustersResponse(BaseModel):
 
 class HealthResponse(BaseModel):
     status: str
+    backend: str
+    # "project_id"/"dataset" are named for the BigQuery case (kept for API-response
+    # backward-compatibility) but hold postgres_host/postgres_db when backend == "postgres".
     project_id: str
     dataset: str

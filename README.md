@@ -2,15 +2,20 @@
 
 A small interactive web app for one Striim cluster: node CPU/memory health (snapshot + trend),
 an application inventory with live status, and status-history trends — all read from the
-BigQuery tables StriimWatcher already populates. No new agents on the Striim servers; this is
-a thin read-only layer on top of the `Dashboard-Queries` function suite one level up in this
-project.
+tables StriimWatcher already populates. No new agents on the Striim servers; this is a thin
+read-only layer on top of the `Dashboard-Queries` function suite one level up in this project.
+
+**Two interchangeable backends**, selected by `DB_BACKEND` in `.env`: **BigQuery** (default —
+the `Dashboard-Queries` suite) or **Postgres** (the `Dashboard-Queries-postgres` port, for a
+deployment where StriimWatcher's DatabaseWriter target is Postgres instead). The app, its API,
+and the frontend are identical either way — only which `.sql` functions get called changes. See
+§1b for the Postgres-specific setup.
 
 Design background, data-source mapping, and the original wireframe: [`DESIGN.md`](DESIGN.md).
 In short: single-cluster design — one deployment watches one cluster via `CLUSTER_NAME`, not a
 multi-cluster fleet view.
 
-## 1. Prerequisites
+## 1. Prerequisites (BigQuery — the default; see §1b for Postgres)
 
 1. The base `Dashboard-Queries` suite already deployed (tables, `ApplicationAlertThresholds`,
    `get_node_status`, `get_app_uptime`, `get_cluster_uptime`, etc.) — this project already has
@@ -31,6 +36,21 @@ multi-cluster fleet view.
    application-default login` (the default, `BQ_AUTH_MODE=adc`) or a service-account key (see
    §3).
 
+## 1b. Using Postgres instead of BigQuery
+
+Set `DB_BACKEND=postgres` in `.env` instead of following §1 above. Then:
+
+1. Deploy the eight ported functions in
+   [`Dashboard-Queries-postgres/`](Dashboard-Queries-postgres/) — **read that folder's README
+   first**: it has a column-casing assumption you need to verify against your own database
+   before trusting the results (Postgres's case-folding rules mean this couldn't be confirmed
+   against real data the way the BigQuery versions were).
+2. Fill in `POSTGRES_HOST` / `POSTGRES_PORT` / `POSTGRES_DB` / `POSTGRES_USER` /
+   `POSTGRES_PASSWORD` / `POSTGRES_SCHEMA` in `.env` (see §3's table) instead of the BigQuery
+   block.
+3. Everything else in this README — single-cluster scope, running it, testing, the API — works
+   identically; only §1's BigQuery-specific credential setup doesn't apply.
+
 ## 2. Single-cluster scope
 
 Each deployment of this app watches **one** cluster, set via `CLUSTER_NAME`. The
@@ -50,10 +70,18 @@ Copy `.env.example` to `.env` and fill in:
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `PROJECT_ID` | *(required)* | GCP project |
+| `DB_BACKEND` | `bigquery` | `bigquery` or `postgres` — see §1b for the Postgres path |
+| `PROJECT_ID` | *(required if `DB_BACKEND=bigquery`)* | GCP project |
 | `BQ_DATASET` | `Vivek` | Dataset the `Dashboard-Queries` functions live in |
 | `BQ_AUTH_MODE` | `adc` | `adc` or `service_account` |
 | `GOOGLE_APPLICATION_CREDENTIALS` | *(unset)* | Path to a mounted service-account JSON key; only used when `BQ_AUTH_MODE=service_account` |
+| `POSTGRES_HOST` | *(required if `DB_BACKEND=postgres`)* | Postgres host |
+| `POSTGRES_PORT` | `5432` | Postgres port |
+| `POSTGRES_DB` | *(required if `DB_BACKEND=postgres`)* | Database name |
+| `POSTGRES_USER` | *(required if `DB_BACKEND=postgres`)* | — |
+| `POSTGRES_PASSWORD` | *(required if `DB_BACKEND=postgres`)* | — |
+| `POSTGRES_SCHEMA` | `public` | Schema the `Dashboard-Queries-postgres` functions live in |
+| `POSTGRES_SSLMODE` | `prefer` | psycopg `sslmode` — tighten to `require`/`verify-full` for a non-local database |
 | `CLUSTER_NAME` | *(unset)* | The one cluster this instance watches — see §2 |
 | `NODE_TREND_DAYS_BACK` | `1` | Default lookback for node status + CPU trend |
 | `APP_HISTORY_DEFAULT_DAYS` | `7` | Default lookback for the status-timeline tab |
@@ -120,10 +148,17 @@ pip install -r requirements-dev.txt
 pytest tests/ -v
 ```
 
-Every test mocks the BigQuery client or the service layer — nothing in `tests/` makes a real
-network call. `tests/test_queries.py` checks the generated SQL/params for each function call,
-`tests/test_services.py` checks the `CLUSTER_NAME` filtering logic, `tests/test_api.py` checks
-routing and response shape end-to-end through FastAPI's `TestClient`.
+Every test mocks the BigQuery client, the Postgres client, or the service layer — nothing in
+`tests/` makes a real network call. `tests/test_queries.py` and `tests/test_postgres_queries.py`
+check the generated SQL/params for each function call on each backend, `tests/test_services.py`
+checks the `CLUSTER_NAME` filtering logic (backend-agnostic — it's service-layer logic),
+`tests/test_api.py` checks routing and response shape end-to-end through FastAPI's
+`TestClient`.
+
+The Postgres backend's SQL (`Dashboard-Queries-postgres/`) has **not** been smoke-tested
+against a real Postgres-backed StriimWatcher deployment the way the BigQuery functions have —
+it's a careful syntax port, not yet field-verified. See that folder's README for the one
+assumption (source-column casing) you should check before relying on it.
 
 This app was also smoke-tested against the real `striimfieldproject.Vivek` dataset during
 development (read-only, against the already-deployed base functions — the 3 new ones above
@@ -156,16 +191,23 @@ auto-served at `/docs` when the app is running). Summary:
 ```
 app/
   main.py            FastAPI app, mounts routers + templates
-  config.py           Settings (env-driven)
+  config.py           Settings (env-driven), incl. DB_BACKEND + both connection blocks
   cache.py             shared TTL cache
+  db/
+    client.py            get_client() — picks bigquery or postgres by DB_BACKEND
+    queries.py            dispatches each query by DB_BACKEND; services import only this
   bigquery/
     client.py           BQ client factory (adc / service_account)
     queries.py            thin wrappers — one function per Dashboard-Queries routine
+  postgres/
+    client.py           pooled psycopg client, same `.query()` shape as the BQ client
+    queries.py            thin wrappers — one function per Dashboard-Queries-postgres routine
   services/            business logic: shapes query rows into response models, applies
-                        CLUSTER_NAME filtering, cached
-  models/schemas.py    Pydantic response models
+                        CLUSTER_NAME filtering, cached — backend-agnostic (imports app.db)
+  models/schemas.py    Pydantic response models (identical for both backends)
   api/                 FastAPI routers
   web/                 Jinja2 templates + vanilla JS + Chart.js (no build step)
-tests/                 pytest, BigQuery fully mocked
-Dashboard-Queries-additions/   the 3 new .sql functions — see §1
+tests/                 pytest, both backends fully mocked
+Dashboard-Queries-additions/   the 3 new BigQuery .sql functions — see §1
+Dashboard-Queries-postgres/    the Postgres port of all 8 functions this app needs — see §1b
 ```

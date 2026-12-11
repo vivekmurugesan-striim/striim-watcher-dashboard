@@ -42,7 +42,9 @@ def test_clusters_endpoint(monkeypatch):
 
 def test_health_endpoint_ok(monkeypatch):
     monkeypatch.setattr(
-        meta, "check_health", lambda: HealthResponse(status="ok", project_id="proj", dataset="Vivek")
+        meta,
+        "check_health",
+        lambda: HealthResponse(status="ok", backend="bigquery", project_id="proj", dataset="Vivek"),
     )
     res = client.get("/api/meta/health")
     assert res.status_code == 200
